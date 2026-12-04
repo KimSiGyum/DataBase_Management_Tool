@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>DB 관리</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --line:#dfe3e8; --text:#1d2430; --mute:#6b7685; --accent:#2563eb; --danger:#dc2626; --ok:#16a34a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 "Malgun Gothic",system-ui,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; gap:8px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  header input { flex:1; min-width:120px; }
+  main { flex:1; display:flex; min-height:0; }
+  aside { width:240px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  aside .list { flex:1; overflow:auto; }
+  aside .item { padding:7px 14px; cursor:pointer; display:flex; justify-content:space-between; gap:6px; border-left:3px solid transparent; }
+  aside .item:hover { background:#f0f4ff; }
+  aside .item.active { background:#e8efff; border-left-color:var(--accent); font-weight:600; }
+  aside .cnt { color:var(--mute); font-size:12px; }
+  aside .view { font-size:11px; color:var(--mute); }
+  section { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .tabs { display:flex; gap:2px; padding:8px 14px 0; border-bottom:1px solid var(--line); background:var(--panel); }
+  .tab { padding:8px 14px; cursor:pointer; border:1px solid transparent; border-bottom:none; border-radius:6px 6px 0 0; color:var(--mute); }
+  .tab.active { background:var(--bg); border-color:var(--line); color:var(--text); font-weight:600; margin-bottom:-1px; }
+  .pane { flex:1; overflow:auto; padding:14px; display:none; }
+  .pane.active { display:block; }
+  .bar { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .grow { flex:1; }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:var(--panel); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { color:var(--danger); }
+  button.danger:hover { border-color:var(--danger); }
+  button:disabled { opacity:.45; cursor:default; }
+  input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--text); }
+  textarea { width:100%; font-family:Consolas,monospace; resize:vertical; }
+  .tablewrap { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:auto; max-height:calc(100vh - 230px); }
+  table { border-collapse:collapse; width:100%; }
+  th, td { padding:6px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; max-width:320px; overflow:hidden; text-overflow:ellipsis; }
+  th { position:sticky; top:0; background:#eef1f5; cursor:pointer; user-select:none; z-index:1; }
+  tr:hover td { background:#fafcff; }
+  td.null { color:#aab; font-style:italic; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .mute { color:var(--mute); }
+  .err { color:var(--danger); white-space:pre-wrap; }
+  .okmsg { color:var(--ok); }
+  pre { background:#1e2533; color:#dbe3f3; padding:12px; border-radius:8px; overflow:auto; }
+  .empty { text-align:center; color:var(--mute); padding:60px 0; }
+  dialog { border:none; border-radius:10px; padding:0; width:min(560px,94vw); box-shadow:0 10px 40px #0004; }
+  dialog::backdrop { background:#0006; }
+  dialog.wide { width:min(780px,95vw); }
+  /* 컬럼 구분: 세로선 + 줄무늬(홀짝 행 배경) */
+  .tablewrap th, .tablewrap td { border-right:1px solid #d5dbe3; }
+  .tablewrap th:last-child, .tablewrap td:last-child { border-right:none; }
+  .tablewrap tbody tr:nth-child(even) td { background:#f5f7fa; }
+  .tablewrap tbody tr:hover td { background:#e6efff; }
+  /* 검증 탭 / 규칙 위반 셀 */
+  .tablewrap td.bad { background:#fee2e2 !important; color:#b91c1c; box-shadow:inset 0 0 0 1px #fca5a5; cursor:help; }
+  button.lnk { border:none; background:none; padding:0; color:var(--accent); text-decoration:underline; cursor:pointer; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+  .card h4 { margin:0 0 8px; }
+  .issue { display:flex; gap:10px; align-items:center; padding:5px 0; border-top:1px solid var(--line); }
+  .issue:first-of-type { border-top:none; }
+  .issue .txt { flex:1; }
+  .lvl-error { color:var(--danger); } .lvl-warn { color:#c2410c; } .lvl-info { color:var(--mute); }
+  .status { font-size:16px; font-weight:700; }
+  .filterbar { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:6px 12px; margin-bottom:10px; display:flex; gap:10px; align-items:center; }
+  table.grid { table-layout:fixed; width:auto; }
+  .grid th, .grid td { max-width:none; }
+  .grid th { padding-right:12px; }
+  .grid th > span { display:block; overflow:hidden; text-overflow:ellipsis; }
+  .grip { position:absolute; top:0; right:0; width:9px; height:100%; cursor:col-resize; border-right:1px solid #c9d0da; }
+  .grip:hover, .grip:active { background:#2563eb44; border-right-color:var(--accent); }
+  .grid.wrap td { white-space:normal; word-break:break-word; vertical-align:top; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; align-items:center; }
+  .chip { border-radius:999px; padding:3px 12px; font-weight:600; border:1.5px solid var(--c); color:var(--c); background:#fff; }
+  .chip.on { background:var(--c); color:#fff; }
+  .chip small { opacity:.8; font-weight:400; }
+  .ex2 { border:1px solid var(--line); border-left:5px solid var(--c); border-radius:8px; padding:8px 12px; margin-bottom:10px; background:#fff; }
+  .ex2 .hd { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ex2 .lbl { font-weight:600; }
+  .badge { background:var(--c); color:#fff; border-radius:4px; padding:1px 8px; font-size:12px; font-weight:700; letter-spacing:.3px; }
+  .risk { margin-left:auto; font-size:12px; padding:1px 9px; border-radius:999px; border:1px solid; white-space:nowrap; }
+  .r-read { color:#15803d; background:#f0fdf4; border-color:#bbf7d0; }
+  .r-write { color:#c2410c; background:#fff7ed; border-color:#fed7aa; }
+  .r-danger { color:#b91c1c; background:#fef2f2; border-color:#fecaca; }
+  .ex2 pre { margin:8px 0; padding:8px 10px; white-space:pre-wrap; }
+  .tk-k { color:#7cb7ff; font-weight:700; } .tk-s { color:#a5e08a; } .tk-n { color:#f0b27a; } .tk-c { color:#7f8ba3; font-style:italic; }
+  .ex2 .tip { font-size:12px; margin-bottom:6px; }
+  .dlg { padding:18px; }
+  .dlg h3 { margin:0 0 12px; }
+  .frow { display:grid; grid-template-columns:140px 1fr auto; gap:8px; align-items:center; margin-bottom:8px; }
+  .frow label { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+  .frow small { display:block; color:var(--mute); font-weight:400; }
+  .crow { display:grid; grid-template-columns:1fr 110px auto auto auto; gap:6px; margin-bottom:6px; align-items:center; }
+  .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1e2533; color:#fff; padding:9px 18px; border-radius:8px; opacity:0; transition:.25s; pointer-events:none; }
+  #toast.show { opacity:1; }
+  #toast.bad { background:var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🗄️ DB 관리</h1>
+  <input id="dbpath" placeholder="SQLite 파일 경로 (없으면 새로 만들어집니다)">
+  <button id="btnOpen" class="primary">열기</button>
+</header>
+<main>
+  <aside>
+    <div class="bar" style="padding:10px 12px 0"><button id="btnNew" class="grow">+ 새 테이블</button><button id="btnImport" title="CSV 가져오기">CSV ⇪</button></div>
+    <div class="list" id="tlist"></div>
+  </aside>
+  <section>
+    <div class="tabs">
+      <div class="tab active" data-tab="data">데이터</div>
+      <div class="tab" data-tab="schema">구조</div>
+      <div class="tab" data-tab="check">검증</div>
+      <div class="tab" data-tab="sql">SQL</div>
+    </div>
+    <div class="pane active" id="pane-data"></div>
+    <div class="pane" id="pane-schema"></div>
+    <div class="pane" id="pane-check"></div>
+    <div class="pane" id="pane-sql">
+      <textarea id="sqlbox" rows="7" placeholder="SELECT * FROM ...;  (Ctrl+Enter 로 실행, 여러 문장 가능)"></textarea>
+      <div class="bar" style="margin-top:8px"><button id="btnRun" class="primary">실행 (Ctrl+Enter)</button><button id="btnHelp">❓ SQL 예제 도움말</button><span id="sqlmsg"></span></div>
+      <div id="sqlres"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"><div class="dlg" id="dlgbody"></div></dialog>
+<div id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  kids.flat().forEach(k => e.append(k));
+  return e;
+};
+async function api(action, body = {}) {
+  const r = await fetch('/api/' + action, { method: 'POST', headers: { 'X-Requested-With': 'dbadmin', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || '요청 실패');
+  return j;
+}
+let toastT;
+function toast(msg, bad) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = '', 2600);
+}
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+const S = { table: null, page: 1, size: 50, search: '', sort: null, desc: false, selected: new Set() };
+
+// ---------- 탭
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+  if (name === 'schema') loadSchema();
+  if (name === 'check') guard(loadCheck)();
+}
+
+// ---------- DB 열기 / 테이블 목록
+$('#btnOpen').onclick = guard(async () => {
+  const r = await api('open', { path: $('#dbpath').value });
+  S.table = null; $('#dbpath').value = r.path; toast('열었습니다'); await loadTables();
+});
+$('#dbpath').onkeydown = e => e.key === 'Enter' && $('#btnOpen').click();
+
+async function loadTables() {
+  const { tables } = await api('tables');
+  const box = $('#tlist'); box.innerHTML = '';
+  if (!tables.length) box.append(el('div', { className: 'empty', textContent: '테이블이 없습니다' }));
+  tables.forEach(t => {
+    const it = el('div', { className: 'item' + (t.name === S.table ? ' active' : '') },
+      el('span', { textContent: t.name }, t.type === 'view' ? el('span', { className: 'view', textContent: ' (뷰)' }) : ''),
+      el('span', { className: 'cnt', textContent: t.count }));
+    it.onclick = () => { S.table = t.name; S.filter = null; S.page = 1; S.search = ''; S.sort = null; S.selected.clear(); loadTables(); refresh(); };
+    box.append(it);
+  });
+  if (!S.table) { $('#pane-data').innerHTML = ''; $('#pane-data').append(el('div', { className: 'empty', textContent: '왼쪽에서 테이블을 선택하세요' })); }
+}
+const refresh = guard(async () => {
+  if (!S.table) return;
+  await loadRows();
+  if ($('.tab.active').dataset.tab === 'schema') await loadSchema();
+  if ($('.tab.active').dataset.tab === 'check') await loadCheck();
+});
+
+// ---------- 데이터 탭
+// 그리드 설정(컬럼 너비·줄바꿈)은 브라우저(localStorage)에 DB+테이블별로 저장
+S.wrap = localStorage.getItem('wrap') === '1';
+const GRID_DEFAULT_W = 150, GRID_MIN_W = 50, GRID_MAX_FIT = 600;
+const gridKey = () => $('#dbpath').value + '|' + S.table;
+const readAllWidths = () => { try { return JSON.parse(localStorage.getItem('colw') || '{}'); } catch { return {}; } };
+const loadWidths = () => readAllWidths()[gridKey()] || {};
+function saveWidths(w) {
+  const all = readAllWidths();
+  if (w && Object.keys(w).length) all[gridKey()] = w; else delete all[gridKey()];
+  localStorage.setItem('colw', JSON.stringify(all));
+}
+function wrapToggle() {
+  const cb = el('input', { type: 'checkbox', checked: S.wrap });
+  cb.onchange = () => {
+    S.wrap = cb.checked; localStorage.setItem('wrap', S.wrap ? '1' : '0');
+    document.querySelectorAll('table.grid').forEach(t => t.classList.toggle('wrap', S.wrap));
+  };
+  return el('label', { title: '긴 텍스트를 줄바꿈해서 전부 보기' }, cb, ' 줄바꿈');
+}
+async function loadRows() {
+  if (S.filter && S.filterTable !== S.table) S.filter = null;   // 다른 테이블로 옮기면 필터 해제
+  const r = await api('rows', { table: S.table, page: S.page, size: S.size, search: S.search, sort: S.sort, desc: S.desc, filter: S.filter });
+  const marks = r.marks || {};   // 검증 규칙을 어기는 셀: { rowid: { 컬럼: [이유...] } }
+  const badCount = Object.values(marks).reduce((a, m) => a + Object.keys(m).length, 0);
+  const pane = $('#pane-data'); pane.innerHTML = '';
+  const pages = Math.max(1, Math.ceil(r.total / r.size));
+  const search = el('input', { placeholder: '검색…', value: S.search });
+  search.onkeydown = e => { if (e.key === 'Enter') { S.search = search.value; S.page = 1; refresh(); } };
+  const delBtn = el('button', { className: 'danger', textContent: `선택 삭제 (${S.selected.size})`, disabled: !S.selected.size });
+  delBtn.onclick = guard(async () => {
+    if (!confirm(`선택한 ${S.selected.size}개 행을 삭제할까요?`)) return;
+    await api('delete', { table: S.table, rowids: [...S.selected] });
+    S.selected.clear(); toast('삭제했습니다'); await loadTables(); await loadRows();
+  });
+  const sizeSel = el('select', {}, [25, 50, 100, 200].map(n => el('option', { value: n, textContent: n + '개씩', selected: n === S.size })));
+  sizeSel.onchange = () => { S.size = +sizeSel.value; S.page = 1; refresh(); };
+  const prev = el('button', { textContent: '◀', disabled: S.page <= 1, onclick: () => { S.page--; refresh(); } });
+  const next = el('button', { textContent: '▶', disabled: S.page >= pages, onclick: () => { S.page++; refresh(); } });
+  pane.append(el('div', { className: 'bar' },
+    el('b', { textContent: S.table }), search,
+    el('button', { textContent: '검색', onclick: () => { S.search = search.value; S.page = 1; refresh(); } }),
+    el('span', { className: 'grow' }),
+    el('button', { className: 'primary', textContent: '+ 행 추가', onclick: () => rowDialog(null) }),
+    delBtn,
+    wrapToggle(),
+    el('button', { textContent: '너비 초기화', title: '이 테이블의 컬럼 너비를 기본값으로', onclick: () => { saveWidths(null); refresh(); } }),
+    el('button', { textContent: 'CSV 내보내기', onclick: () => location.href = '/export?table=' + encodeURIComponent(S.table) }),
+    el('button', { className: 'danger', textContent: '테이블 삭제', onclick: dropTable })));
+
+  const head = el('tr');
+  if (r.rowid) {
+    const all = el('input', { type: 'checkbox', checked: r.rows.length && r.rows.every(x => S.selected.has(x[0])) });
+    all.onchange = () => { r.rows.forEach(x => all.checked ? S.selected.add(x[0]) : S.selected.delete(x[0])); loadRows().catch(e => toast(e.message, true)); };
+    head.append(el('th', {}, all), el('th', { textContent: '' }));
+  }
+  // 컬럼 너비: <colgroup> 으로 제어. 헤더 오른쪽 경계선을 드래그하면 조절, 더블클릭하면 내용에 맞춤
+  const widths = loadWidths();
+  const fixedW = r.rowid ? [36, 72] : [];                       // 체크박스 / 편집 버튼 칸
+  const colgroup = el('colgroup', {}, fixedW.map(w => el('col', { style: `width:${w}px` })));
+  const colEls = [];
+  const totalW = () => fixedW.reduce((a, b) => a + b, 0) + colEls.reduce((a, c) => a + parseFloat(c.style.width), 0);
+  const ctx = document.createElement('canvas').getContext('2d');
+  const fitWidth = i => {
+    ctx.font = getComputedStyle(document.body).font;
+    let m = ctx.measureText(r.columns[i]).width + 40;
+    r.rows.forEach(row => {
+      const v = row[(r.rowid ? 1 : 0) + i];
+      m = Math.max(m, ctx.measureText(v === null ? 'NULL' : String(v).slice(0, 300)).width + 24);
+    });
+    return Math.min(GRID_MAX_FIT, Math.max(60, Math.ceil(m)));
+  };
+  r.columns.forEach((c, i) => {
+    const col = el('col', { style: `width:${widths[c] || GRID_DEFAULT_W}px` });
+    colEls.push(col); colgroup.append(col);
+    const setW = w => { col.style.width = w + 'px'; document.querySelectorAll('table.grid').forEach(t => t.style.width = totalW() + 'px'); };
+    const grip = el('div', { className: 'grip', title: '드래그: 너비 조절 · 더블클릭: 내용에 맞춤' });
+    grip.onclick = e => e.stopPropagation();                     // 정렬 클릭과 구분
+    grip.onmousedown = e => {
+      e.preventDefault(); e.stopPropagation();
+      const startX = e.clientX, startW = parseFloat(col.style.width);
+      document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none';
+      const move = ev => setW(Math.max(GRID_MIN_W, startW + ev.clientX - startX));
+      const up = () => {
+        document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+        document.body.style.cursor = ''; document.body.style.userSelect = '';
+        widths[c] = parseFloat(col.style.width); saveWidths(widths);
+      };
+      document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+    };
+    grip.ondblclick = e => { e.stopPropagation(); setW(fitWidth(i)); widths[c] = parseFloat(col.style.width); saveWidths(widths); };
+    const th = el('th', { title: c }, el('span', { textContent: c + (S.sort === c ? (S.desc ? ' ▼' : ' ▲') : '') }), grip);
+    th.onclick = () => { if (S.sort === c) S.desc = !S.desc; else { S.sort = c; S.desc = false; } refresh(); };
+    head.append(th);
+  });
+  const body = r.rows.map(row => {
+    const tr = el('tr');
+    const vals = r.rowid ? row.slice(1) : row;
+    if (r.rowid) {
+      const cb = el('input', { type: 'checkbox', checked: S.selected.has(row[0]) });
+      cb.onchange = () => { cb.checked ? S.selected.add(row[0]) : S.selected.delete(row[0]); loadRows().catch(() => {}); };
+      tr.append(el('td', {}, cb), el('td', {}, el('button', { textContent: '편집', onclick: () => rowDialog(row) })));
+    }
+    vals.forEach((v, ci) => {
+      const why = r.rowid ? (marks[String(row[0])] || {})[r.columns[ci]] : null;   // 규칙 위반 이유
+      tr.append(el('td', {
+        className: (v === null ? 'null' : typeof v === 'number' ? 'num' : '') + (why ? ' bad' : ''),
+        textContent: v === null ? 'NULL' : v,
+        title: why ? '⚠ ' + why.join('\n⚠ ') : (v === null ? '' : String(v)),
+      }));
+    });
+    return tr;
+  });
+  const tbl = el('table', { className: 'grid' + (S.wrap ? ' wrap' : ''), style: `width:${totalW()}px` }, colgroup, el('thead', {}, head), el('tbody', {}, body));
+  if (S.filter) pane.append(el('div', { className: 'filterbar' },
+    el('span', { textContent: `🔎 필터 적용 중: ${S.filter.label || ''} — ${r.total}건` }),
+    el('button', { textContent: '필터 해제', onclick: () => { S.filter = null; S.page = 1; refresh(); } }),
+    el('button', { textContent: '검증 탭으로', onclick: () => showTab('check') })));
+  pane.append(el('div', { className: 'tablewrap' }, tbl));
+  if (!r.rows.length) pane.append(el('div', { className: 'empty', textContent: '행이 없습니다' }));
+  pane.append(el('div', { className: 'bar', style: 'margin-top:10px' }, prev, el('span', { textContent: `${S.page} / ${pages} 페이지 · 총 ${r.total}행` }), next,
+    badCount ? el('span', { className: 'err', textContent: `🔴 이 페이지에 규칙 위반 ${badCount}곳 (빨간 칸에 마우스를 올려 보세요)` }) : '', el('span', { className: 'grow' }), sizeSel));
+  if (!r.rowid) pane.append(el('div', { className: 'mute', textContent: '※ rowid 가 없는 테이블/뷰는 읽기 전용입니다.' }));
+}
+
+const dropTable = guard(async () => {
+  if (!confirm(`'${S.table}' 을(를) 완전히 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  await api('drop', { table: S.table }); S.table = null; toast('삭제했습니다'); await loadTables();
+});
+
+// ---------- 행 추가/편집 다이얼로그
+const dlg = $('#dlg');
+let allowClose = false;   // closeDlg()(취소/닫기/저장 버튼 등)를 거친 경우에만 true
+function openDlg(...kids) { const b = $('#dlgbody'); b.innerHTML = ''; b.append(...kids); allowClose = false; dlg.showModal(); }
+const closeDlg = () => { allowClose = true; dlg.close(); };
+// 입력 중인 내용이 실수로 사라지지 않도록, 입력 폼 모달은 "취소/닫기" 버튼으로만 닫습니다.
+// (바깥 클릭·Esc 로는 닫히지 않음. 읽기 전용인 SQL 도움말 창('wide')만 예외)
+dlg.addEventListener('click', e => { if (e.target === dlg && dlg.classList.contains('wide')) closeDlg(); });
+dlg.addEventListener('cancel', e => { if (!dlg.classList.contains('wide')) e.preventDefault(); });
+// Esc 를 연속으로 누르면 브라우저가 cancel 차단을 무시하고 닫으므로, 키 입력 자체를 막고
+dlg.addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.classList.contains('wide')) e.preventDefault(); });
+// 그래도 버튼 없이 닫혔다면 입력 내용(DOM)은 그대로이므로 즉시 다시 연다.
+dlg.addEventListener('close', () => { if (!allowClose && !dlg.classList.contains('wide')) dlg.showModal(); });
+
+async function rowDialog(row) {
+  const { columns } = await api('schema', { table: S.table });
+  const isEdit = !!row, fields = {};
+  const rows = columns.map((c, i) => {
+    const cur = isEdit ? row[i + 1] : null;
+    const inp = el('input', { value: cur === null || cur === undefined ? '' : cur, placeholder: !isEdit && c.default !== null ? `기본값: ${c.default}` : '' });
+    const nul = el('input', { type: 'checkbox', checked: isEdit ? cur === null : (c.default === null && !c.notnull && !c.pk) });
+    inp.oninput = () => { if (inp.value) nul.checked = false; };
+    fields[c.name] = { inp, nul, c };
+    return el('div', { className: 'frow' },
+      el('label', { textContent: c.name }, el('small', { textContent: [c.type, c.pk ? 'PK' : '', c.notnull ? 'NOT NULL' : ''].filter(Boolean).join(' · ') })),
+      inp, el('label', { style: 'font-weight:400;font-size:12px' }, nul, ' NULL'));
+  });
+  const err = el('div', { className: 'err' });
+  const save = el('button', { className: 'primary', textContent: '저장' });
+  save.onclick = async () => {
+    const values = {};
+    for (const [name, f] of Object.entries(fields)) {
+      if (!isEdit && !f.nul.checked && f.inp.value === '' && f.c.default !== null) continue; // 기본값 사용
+      if (!isEdit && f.nul.checked && f.c.pk) continue; // 자동 증가 PK
+      values[name] = { v: f.inp.value, null: f.nul.checked };
+    }
+    try { await api(isEdit ? 'update' : 'insert', isEdit ? { table: S.table, rowid: row[0], values } : { table: S.table, values });
+      closeDlg(); toast('저장했습니다'); await loadTables(); await loadRows(); }
+    catch (e) { err.textContent = e.message; }
+  };
+  openDlg(el('h3', { textContent: isEdit ? '행 편집' : '행 추가' }), ...rows, err,
+    el('div', { className: 'actions' }, el('button', { textContent: '취소', onclick: closeDlg }), save));
+}
+
+// ---------- 구조 탭
+async function loadSchema() {
+  const pane = $('#pane-schema'); pane.innerHTML = '';
+  if (!S.table) return pane.append(el('div', { className: 'empty', textContent: '테이블을 선택하세요' }));
+  const s = await api('schema', { table: S.table });
+  if (s.kind !== 'table') {   // 뷰는 구조 수정 불가
+    const head = el('tr', {}, ['#', '이름', '타입'].map(h => el('th', { textContent: h })));
+    const body = s.columns.map((c, i) => el('tr', {}, [i + 1, c.name, c.type || '-'].map(v => el('td', { textContent: v }))));
+    return pane.append(el('h3', { textContent: S.table + ' (뷰)' }), el('div', { className: 'mute', textContent: '뷰는 구조를 수정할 수 없습니다.' }),
+      el('div', { className: 'tablewrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, body))),
+      el('h4', { textContent: 'CREATE 문' }), el('pre', { textContent: s.sql }));
+  }
+  const draft = s.columns.map(c => ({ orig: c.name, name: c.name, type: c.type || '', notnull: c.notnull, default: c.default ?? '', pk: !!c.pk }));
+  const tname = el('input', { value: S.table, style: 'width:260px' });
+  const tbody = el('tbody');
+  const types = el('datalist', { id: 'coltypes' }, ['TEXT', 'INTEGER', 'REAL', 'NUMERIC', 'BLOB'].map(v => el('option', { value: v })));
+
+  const draw = () => {
+    tbody.innerHTML = '';
+    draft.forEach((c, i) => {
+      const move = d => { const j = i + d; if (j < 0 || j >= draft.length) return; [draft[i], draft[j]] = [draft[j], draft[i]]; draw(); };
+      const name = el('input', { value: c.name, oninput: () => c.name = name.value, style: 'width:150px' });
+      // 타입: 드롭다운(표준 타입 + 현재 값) / '직접 입력…' 선택 시 텍스트 입력으로 전환
+      const base = ['TEXT', 'INTEGER', 'REAL', 'NUMERIC', 'BLOB'];
+      let type;
+      if (c.custom) {
+        type = el('input', { value: c.type, placeholder: '예) VARCHAR(50)', style: 'width:140px', oninput: () => c.type = type.value });
+      } else {
+        const opts = base.includes(c.type.toUpperCase()) ? base : [...base, c.type];
+        const cur = base.includes(c.type.toUpperCase()) ? c.type.toUpperCase() : c.type;
+        type = el('select', { style: 'width:140px' },
+          ...opts.map(v => el('option', { value: v, textContent: v === '' ? '(타입 없음)' : v, selected: v === cur })),
+          el('option', { value: '__custom__', textContent: '직접 입력…' }));
+        type.onchange = () => {
+          if (type.value === '__custom__') { c.custom = true; draw(); }
+          else c.type = type.value;
+        };
+      }
+      const nn = el('input', { type: 'checkbox', checked: c.notnull, onchange: () => c.notnull = nn.checked });
+      const pk = el('input', { type: 'checkbox', checked: c.pk, onchange: () => c.pk = pk.checked });
+      const def = el('input', { value: c.default, placeholder: '없음', oninput: () => c.default = def.value, style: 'width:130px' });
+      tbody.append(el('tr', {},
+        el('td', { className: 'mute', textContent: i + 1 }),
+        el('td', {}, el('button', { textContent: '▲', onclick: () => move(-1) }), el('button', { textContent: '▼', onclick: () => move(1) })),
+        el('td', {}, name), el('td', {}, type), el('td', {}, nn), el('td', {}, def), el('td', {}, pk),
+        el('td', {}, el('span', { className: 'mute', textContent: c.orig === null ? '새 컬럼' : '' })),
+        el('td', {}, el('button', { className: 'danger', textContent: '✕', title: '컬럼 삭제', onclick: () => { draft.splice(i, 1); draw(); } }))));
+    });
+  };
+  draw();
+
+  const bk = el('input', { type: 'checkbox', checked: localStorage.getItem('backup') !== '0' });
+  bk.onchange = () => localStorage.setItem('backup', bk.checked ? '1' : '0');
+  const payload = preview => ({ table: S.table, new_table: tname.value, columns: draft, backup: bk.checked, preview });
+
+  const apply = el('button', { className: 'primary', textContent: '변경 사항 적용…' });
+  apply.onclick = guard(async () => {
+    const p = await api('alter', payload(true));
+    if (!p.statements.length) return toast('변경 사항이 없습니다');
+    const err = el('div', { className: 'err' });
+    const ok = el('button', { className: p.destructive ? 'danger' : 'primary', textContent: p.destructive ? '위험을 이해했고 적용' : '적용' });
+    ok.onclick = async () => {
+      try {
+        const r = await api('alter', payload(false));
+        closeDlg();
+        if (r.skipped.length) alert('다시 만들지 못한 인덱스/트리거:\n\n' + r.skipped.join('\n'));
+        toast(r.backup ? '적용했습니다 · 백업: ' + r.backup : '적용했습니다');
+        S.table = tname.value.trim() || S.table; S.page = 1; S.sort = null; S.search = ''; S.selected.clear();
+        await loadTables(); await loadSchema(); await loadRows();
+      } catch (e) { err.textContent = e.message; }
+    };
+    openDlg(el('h3', { textContent: '구조 변경 미리보기' }),
+      el('p', { className: 'mute', textContent: p.mode === 'alter' ? '방식: ALTER TABLE (데이터 복사 없음)' : '방식: 테이블 재생성 (데이터 복사)' }),
+      ...p.warnings.map(w => el('p', { className: 'err', textContent: '⚠ ' + w })),
+      el('pre', { textContent: p.statements.map(x => x + ';').join('\n\n'), style: 'max-height:240px' }),
+      el('p', { textContent: bk.checked ? '💾 적용 전에 DB 파일을 자동으로 백업합니다.' : '⚠ 백업 없이 진행합니다.', className: bk.checked ? 'okmsg' : 'err' }),
+      err, el('div', { className: 'actions' }, el('button', { textContent: '취소', onclick: closeDlg }), ok));
+  });
+
+  pane.append(
+    el('div', { className: 'bar' }, el('b', { textContent: '테이블 이름' }), tname),
+    el('div', { className: 'tablewrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, ['#', '순서', '이름', '타입', 'NOT NULL', '기본값', 'PK', '', ''].map(h => el('th', { textContent: h, style: 'cursor:default' })))), tbody)),
+    types,
+    el('div', { className: 'bar', style: 'margin-top:10px' },
+      el('button', { textContent: '+ 컬럼 추가', onclick: () => { draft.push({ orig: null, name: '', type: 'TEXT', notnull: false, default: '', pk: false }); draw(); } }),
+      el('button', { textContent: '되돌리기', onclick: guard(loadSchema) }),
+      el('span', { className: 'grow' }),
+      el('label', {}, bk, ' 수정 전 DB 자동 백업'), apply),
+    el('div', { className: 'mute', textContent: '기본값은 SQL 표현식으로 입력합니다. 예) 0, \'미정\', CURRENT_TIMESTAMP' }),
+    el('h4', { textContent: 'CREATE 문 (현재)' }), el('pre', { textContent: s.sql }));
+  if (s.indexes.length) pane.append(el('h4', { textContent: '인덱스' }), el('pre', { textContent: s.indexes.join('\n') }));
+}
+
+// ---------- 새 테이블
+$('#btnNew').onclick = () => {
+  const list = el('div'), err = el('div', { className: 'err' });
+  const name = el('input', { placeholder: '테이블 이름', style: 'width:100%;margin-bottom:10px' });
+  const addCol = (n = '', t = 'TEXT') => {
+    const r = el('div', { className: 'crow' });
+    r.n = el('input', { placeholder: '컬럼 이름', value: n });
+    r.t = el('select', {}, ['TEXT', 'INTEGER', 'REAL', 'NUMERIC', 'BLOB'].map(x => el('option', { textContent: x, selected: x === t })));
+    r.pk = el('input', { type: 'checkbox' }); r.nn = el('input', { type: 'checkbox' });
+    r.append(r.n, r.t, el('label', {}, r.pk, ' PK'), el('label', {}, r.nn, ' NN'),
+      el('button', { textContent: '✕', onclick: () => r.remove() }));
+    list.append(r);
+  };
+  addCol('id', 'INTEGER'); list.firstChild.pk.checked = true; addCol('name');
+  const ok = el('button', { className: 'primary', textContent: '만들기' });
+  ok.onclick = async () => {
+    const cols = [...list.children].map(r => ({ name: r.n.value, type: r.t.value, pk: r.pk.checked, notnull: r.nn.checked, ai: r.t.value === 'INTEGER' }));
+    try { await api('create', { name: name.value, columns: cols }); closeDlg(); S.table = name.value.trim(); toast('테이블을 만들었습니다'); await loadTables(); refresh(); }
+    catch (e) { err.textContent = e.message; }
+  };
+  openDlg(el('h3', { textContent: '새 테이블' }), name, list,
+    el('button', { textContent: '+ 컬럼 추가', onclick: () => addCol() }), err,
+    el('div', { className: 'actions' }, el('button', { textContent: '취소', onclick: closeDlg }), ok));
+};
+
+// ---------- CSV 가져오기
+$('#btnImport').onclick = () => {
+  const name = el('input', { placeholder: '테이블 이름 (없으면 새로 생성)', style: 'width:100%;margin-bottom:8px', value: S.table || '' });
+  const file = el('input', { type: 'file', accept: '.csv,text/csv' });
+  const err = el('div', { className: 'err' });
+  const ok = el('button', { className: 'primary', textContent: '가져오기' });
+  ok.onclick = async () => {
+    if (!file.files[0]) return err.textContent = 'CSV 파일을 선택하세요.';
+    const text = (await file.files[0].text()).replace(/^﻿/, '');
+    try { const r = await api('import', { table: name.value, csv: text }); closeDlg(); S.table = name.value.trim(); toast(`${r.imported}행을 가져왔습니다`); await loadTables(); refresh(); }
+    catch (e) { err.textContent = e.message; }
+  };
+  openDlg(el('h3', { textContent: 'CSV 가져오기' }), el('p', { className: 'mute', textContent: '첫 줄은 컬럼 이름(헤더)이어야 합니다.' }), name, file, err,
+    el('div', { className: 'actions' }, el('button', { textContent: '취소', onclick: closeDlg }), ok));
+};
+
+// ---------- 검증 탭 (데이터 정합성 점검 + 규칙)
+const TYPE_KO = { integer: '정수', real: '실수', text: '문자', blob: '이진' };
+function goToRows(filter, label) {   // 문제 행만 데이터 탭에서 보기
+  S.filter = { ...filter, label }; S.filterTable = S.table;
+  S.page = 1; S.search = ''; S.sort = null; S.selected.clear();
+  showTab('data'); refresh();
+}
+const lnk = (text, onclick, title) => el('button', { className: 'lnk', textContent: text, onclick, title });
+
+async function loadCheck() {
+  const pane = $('#pane-check'); pane.innerHTML = '';
+  if (!S.table) return pane.append(el('div', { className: 'empty', textContent: '테이블을 선택하세요' }));
+  let r;
+  try { r = await api('check', { table: S.table }); }
+  catch (e) { return pane.append(el('div', { className: 'empty', textContent: e.message.replace(/^\w+: /, '') })); }
+
+  const bad = r.issues.filter(i => i.level !== 'info').length;
+  const icon = { error: '🔴', warn: '🟠', info: 'ℹ️' };
+  pane.append(el('div', { className: 'bar' },
+    el('b', { textContent: S.table + ' 데이터 점검' }), el('span', { className: 'grow' }),
+    el('button', { textContent: '다시 점검', onclick: guard(loadCheck) }),
+    el('button', { className: 'primary', textContent: '+ 검증 규칙 추가', onclick: () => ruleDialog(r.columns.map(c => c.name)) })));
+
+  // 1) 요약 + 문제 목록
+  const summary = el('div', { className: 'card' },
+    el('div', { className: 'status ' + (bad ? 'lvl-error' : ''), style: bad ? '' : 'color:var(--ok)',
+      textContent: bad ? `⚠ 확인이 필요한 항목 ${bad}개` : '✅ 문제가 발견되지 않았습니다' }),
+    el('div', { className: 'mute', textContent: `총 ${r.total}행 · DB 파일 무결성: ${r.integrity[0] === 'ok' && r.integrity.length === 1 ? '정상' : '오류 있음'}` }));
+  r.issues.forEach(i => summary.append(el('div', { className: 'issue' },
+    el('span', { textContent: icon[i.level] }),
+    el('span', { className: 'txt lvl-' + i.level, textContent: i.text }),
+    i.filter ? el('button', { textContent: '행 보기', onclick: () => goToRows(i.filter, i.label) }) : '')));
+  pane.append(summary);
+
+  // 2) 컬럼별 현황
+  const head = el('tr', {}, ['컬럼', '선언 타입', 'NULL', '빈 문자열', '고유값', '실제 값의 타입', '최솟값', '최댓값'].map(h => el('th', { textContent: h, style: 'cursor:default' })));
+  const body = r.columns.map(c => {
+    const col = c.name;
+    const cnt = (n, filter, label) => n ? lnk(String(n), () => goToRows(filter, label), '해당 행 보기') : '0';
+    const nullTxt = c.nulls ? lnk(`${c.nulls} (${r.total ? (c.nulls * 100 / r.total).toFixed(1) : 0}%)`,
+      () => goToRows({ type: 'null', column: col }, `${col} 컬럼이 NULL`), '해당 행 보기') : '0';
+    const types = el('td', {});
+    Object.entries(c.types).forEach(([k, v], i) => {
+      if (i) types.append(' · ');
+      types.append(lnk(`${TYPE_KO[k]} ${v}`, () => goToRows({ type: 'type', column: col, typ: k }, `${col} 컬럼의 ${TYPE_KO[k]} 값`), '해당 행 보기'));
+    });
+    const ext = v => v === null ? '-' : lnk(String(v), () => goToRows({ type: 'eq', column: col, value: v }, `${col} = ${v}`), '해당 행 보기');
+    return el('tr', {},
+      el('td', { textContent: c.name + (c.pk ? ' 🔑' : '') }), el('td', { textContent: c.type || '-' }),
+      el('td', {}, nullTxt), el('td', {}, cnt(c.empties, { type: 'empty', column: col }, `${col} 컬럼이 빈 문자열`)),
+      el('td', { textContent: c.distinct }), types, el('td', {}, ext(c.min)), el('td', {}, ext(c.max)));
+  });
+  pane.append(el('div', { className: 'card' }, el('h4', { textContent: '컬럼별 현황' }),
+    el('div', { className: 'mute', style: 'font-size:12px;margin-bottom:6px', textContent: '파란 숫자를 누르면 해당 행만 데이터 탭에서 볼 수 있습니다.' }),
+    el('div', { className: 'tablewrap', style: 'max-height:none' }, el('table', {}, el('thead', {}, head), el('tbody', {}, body)))));
+
+  // 3) 검증 규칙
+  const rcard = el('div', { className: 'card' }, el('h4', { textContent: '검증 규칙' }));
+  if (!r.rules.length) rcard.append(el('div', { className: 'mute', textContent: '아직 규칙이 없습니다. "+ 검증 규칙 추가"로 예를 들어 "나이는 0~120", "이메일은 @ 포함", "등급은 A·B·C 중 하나" 같은 규칙을 만들 수 있습니다. 규칙을 어기는 값은 데이터 탭에서 빨간 칸으로 표시됩니다.' }));
+  else r.rules.forEach(ru => rcard.append(el('div', { className: 'issue' },
+    el('span', { textContent: ru.violations === null ? '❔' : ru.violations ? '🔴' : '✅' }),
+    el('span', { className: 'txt' }, el('b', { textContent: ru.column }), ` — ${ru.desc}`,
+      el('span', { className: ru.violations ? 'err' : 'mute', textContent: ru.violations === null ? '  (컬럼이 없음)' : `  · 위반 ${ru.violations}건` })),
+    ru.violations ? el('button', { textContent: '행 보기', onclick: () => goToRows({ type: 'rule', rule_id: ru.id }, `${ru.column} 규칙 위반 (${ru.desc})`) }) : '',
+    el('button', { className: 'danger', textContent: '삭제', onclick: guard(async () => {
+      if (!confirm(`'${ru.column} — ${ru.desc}' 규칙을 삭제할까요? (데이터는 바뀌지 않습니다)`)) return;
+      await api('rule_delete', { table: S.table, id: ru.id }); await loadCheck();
+    }) }))));
+  pane.append(rcard);
+}
+
+function ruleDialog(cols) {
+  const colSel = el('select', {}, cols.map(c => el('option', { value: c, textContent: c })));
+  const TYPES = [['range', '숫자 범위 (예: 0 ~ 120)'], ['length', '글자 수 (예: 2 ~ 20자)'], ['contains', '특정 글자 포함 (예: @)'],
+    ['allowed', '허용 값 목록 (예: A, B, C)'], ['regex', '형식 (정규식 · 이메일/전화번호 등)'], ['notblank', '비어 있지 않아야 함']];
+  const typeSel = el('select', {}, TYPES.map(([v, t]) => el('option', { value: v, textContent: t })));
+  const box = el('div', { style: 'margin:12px 0' }), err = el('div', { className: 'err' });
+  let f = {};
+  const row = (label, input, hint) => box.append(el('div', { className: 'frow', style: 'grid-template-columns:110px 1fr' },
+    el('label', { textContent: label }), el('div', {}, input, hint ? el('div', { className: 'mute', style: 'font-size:12px;margin-top:2px', textContent: hint }) : '')));
+  const draw = () => {
+    box.innerHTML = ''; f = {}; err.textContent = '';
+    const t = typeSel.value;
+    if (t === 'range' || t === 'length') {
+      f.min = el('input', { type: 'number', placeholder: '제한 없음', step: 'any' }); f.max = el('input', { type: 'number', placeholder: '제한 없음', step: 'any' });
+      row('최솟값', f.min); row('최댓값', f.max, '둘 중 하나만 입력해도 됩니다.' + (t === 'range' ? ' 숫자가 아닌 값도 위반으로 표시됩니다.' : ''));
+    } else if (t === 'contains') {
+      f.text = el('input', { placeholder: '@' }); row('포함할 글자', f.text, '대소문자를 구분합니다.');
+    } else if (t === 'allowed') {
+      f.values = el('input', { placeholder: 'A, B, C' }); row('허용 값', f.values, '쉼표(,)로 구분합니다. 이 외의 값은 위반입니다.');
+    } else if (t === 'regex') {
+      f.pattern = el('input', { placeholder: '^[0-9]+$' }); row('정규식', f.pattern);
+      const presets = [['이메일', '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'], ['숫자만', '^[0-9]+$'], ['휴대폰', '^01[0-9]-?[0-9]{3,4}-?[0-9]{4}$'], ['날짜(YYYY-MM-DD)', '^\\d{4}-\\d{2}-\\d{2}$']];
+      row('자주 쓰는 형식', el('div', { className: 'bar', style: 'margin:0' }, presets.map(([n, p]) => el('button', { textContent: n, onclick: () => f.pattern.value = p }))), '누르면 정규식이 채워집니다.');
+    } else box.append(el('p', { className: 'mute', textContent: 'NULL 이거나 공백뿐인 값을 위반으로 표시합니다.' }));
+  };
+  typeSel.onchange = draw; draw();
+  const ok = el('button', { className: 'primary', textContent: '저장' });
+  ok.onclick = async () => {
+    const params = {};
+    for (const k in f) params[k] = k === 'values' ? f.values.value.split(',') : f[k].value;
+    try {
+      await api('rule_save', { table: S.table, rule: { column: colSel.value, type: typeSel.value, params } });
+      closeDlg(); toast('규칙을 저장했습니다'); await loadCheck();
+    } catch (e) { err.textContent = e.message.replace(/^\w+: /, ''); }
+  };
+  openDlg(el('h3', { textContent: '검증 규칙 추가' }),
+    el('div', { className: 'frow', style: 'grid-template-columns:110px 1fr' }, el('label', { textContent: '컬럼' }), colSel),
+    el('div', { className: 'frow', style: 'grid-template-columns:110px 1fr' }, el('label', { textContent: '규칙 종류' }), typeSel),
+    box, err, el('div', { className: 'actions' }, el('button', { textContent: '취소', onclick: closeDlg }), ok));
+}
+
+// ---------- SQL 탭
+$('#btnRun').onclick = runSql;
+$('#sqlbox').onkeydown = e => { if (e.ctrlKey && e.key === 'Enter') runSql(); };
+async function runSql() {
+  const msg = $('#sqlmsg'), res = $('#sqlres'); res.innerHTML = ''; msg.className = ''; msg.textContent = '실행 중…';
+  try {
+    const r = await api('sql', { sql: $('#sqlbox').value });
+    if (r.columns.length) {
+      msg.className = 'okmsg'; msg.textContent = `${r.rows.length}행` + (r.truncated ? ' (처음 1000행만 표시)' : '');
+      res.append(el('div', { className: 'tablewrap' }, el('table', {},
+        el('thead', {}, el('tr', {}, r.columns.map(c => el('th', { textContent: c })))),
+        el('tbody', {}, r.rows.map(row => el('tr', {}, row.map(v => el('td', { className: v === null ? 'null' : '', textContent: v === null ? 'NULL' : v }))))))));
+    } else { msg.className = 'okmsg'; msg.textContent = r.message; }
+    await loadTables();
+  } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
+}
+
+// ---------- SQL 예제 도움말 (버튼을 눌렀을 때만 표시)
+dlg.addEventListener('close', () => dlg.classList.remove('wide'));
+const HELP_TYPES = {
+  'SELECT': '#2563eb', 'INSERT': '#16a34a', 'UPDATE': '#ea580c', 'DELETE': '#dc2626', '구조': '#7c3aed', 'DB 정보': '#64748b',
+};
+const HELP_RISK = {
+  read:   { cls: 'r-read',   text: '👁 읽기만 함 · 데이터 안 바뀜' },
+  write:  { cls: 'r-write',  text: '✏️ 데이터가 바뀜 · 즉시 저장' },
+  danger: { cls: 'r-danger', text: '⛔ 되돌릴 수 없음' },
+};
+const helpShown = new Set(Object.keys(HELP_TYPES));   // 칩 선택 상태 (창을 닫았다 열어도 유지)
+
+const SQL_KW = 'SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|ADD|COLUMN|DROP|INDEX|ON|JOIN|AS|AND|OR|NOT|NULL|IS|LIKE|IN|ORDER|BY|GROUP|DESC|ASC|LIMIT|DISTINCT|COUNT|SUM|AVG|MAX|MIN|PRIMARY|KEY|AUTOINCREMENT|DEFAULT|CURRENT_TIMESTAMP|PRAGMA|UNIQUE|TYPE|VIEW';
+const SQL_TOKEN = new RegExp(`('(?:[^']|'')*')|(--[^\\n]*)|\\b(${SQL_KW})\\b|\\b(\\d+(?:\\.\\d+)?)\\b`, 'gi');
+function highlightSql(sql) {   // 문자열은 textContent 로만 넣으므로 안전
+  const frag = document.createDocumentFragment();
+  let last = 0, m;
+  SQL_TOKEN.lastIndex = 0;
+  while ((m = SQL_TOKEN.exec(sql))) {
+    if (m.index > last) frag.append(sql.slice(last, m.index));
+    const cls = m[1] ? 'tk-s' : m[2] ? 'tk-c' : m[3] ? 'tk-k' : 'tk-n';
+    frag.append(el('span', { className: cls, textContent: m[0] }));
+    last = m.index + m[0].length;
+  }
+  if (last < sql.length) frag.append(sql.slice(last));
+  return frag;
+}
+
+$('#btnHelp').onclick = guard(async () => {
+  const id = n => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : '"' + n.replace(/"/g, '""') + '"';
+  let T = '테이블명', C1 = '컬럼1', C2 = '컬럼2', PK = 'id', using = false;
+  if (S.table) {
+    try {
+      const { columns } = await api('schema', { table: S.table });
+      const plain = columns.filter(c => !c.pk);
+      T = id(S.table); using = true;
+      C1 = id((plain[0] || columns[0]).name);
+      C2 = id((plain[1] || plain[0] || columns[0]).name);
+      PK = id((columns.find(c => c.pk) || columns[0]).name);
+    } catch (e) { /* 예제는 기본 이름으로 */ }
+  }
+  const raw = T.replace(/"/g, ''), rc1 = C1.replace(/"/g, '');
+  // [유형, 배지(실제 명령어), 위험도, 제목, SQL, 설명]
+  const EX = [
+    ['SELECT', 'SELECT', 'read', '전체 조회', `SELECT * FROM ${T};`],
+    ['SELECT', 'SELECT', 'read', '원하는 컬럼만 조회', `SELECT ${C1}, ${C2} FROM ${T};`],
+    ['SELECT', 'SELECT', 'read', '조건으로 찾기 (WHERE)', `SELECT * FROM ${T}\nWHERE ${C1} = '값';`, "문자는 작은따옴표 '', 숫자는 그대로 씁니다. 비교: =, <>, >, <, >=, <=  /  조합: AND, OR"],
+    ['SELECT', 'SELECT', 'read', '특정 글자 포함 검색 (LIKE)', `SELECT * FROM ${T}\nWHERE ${C1} LIKE '%검색어%';`, '% 는 "아무 글자나 여러 개"를 뜻합니다.'],
+    ['SELECT', 'SELECT', 'read', '값이 비어 있는(NULL) 행', `SELECT * FROM ${T}\nWHERE ${C1} IS NULL;`, 'NULL 은 = 가 아니라 IS NULL / IS NOT NULL 로 비교합니다.'],
+    ['SELECT', 'SELECT', 'read', '정렬하고 개수 제한', `SELECT * FROM ${T}\nORDER BY ${C1} DESC\nLIMIT 10;`, 'ASC = 오름차순(기본), DESC = 내림차순'],
+    ['SELECT', 'SELECT', 'read', '행 개수 세기', `SELECT COUNT(*) FROM ${T};`],
+    ['SELECT', 'SELECT', 'read', '중복 없이 보기 (DISTINCT)', `SELECT DISTINCT ${C1} FROM ${T};`],
+    ['SELECT', 'SELECT', 'read', '그룹별 개수 (GROUP BY)', `SELECT ${C1}, COUNT(*) AS 개수\nFROM ${T}\nGROUP BY ${C1}\nORDER BY 개수 DESC;`, '합계 SUM(), 평균 AVG(), 최대 MAX(), 최소 MIN() 도 같은 방식으로 씁니다.'],
+    ['SELECT', 'SELECT', 'read', '두 테이블 합치기 (JOIN)', `SELECT a.*, b.*\nFROM 테이블A AS a\nJOIN 테이블B AS b ON a.id = b.a_id;`, '테이블A/B 와 컬럼 이름을 실제 이름으로 바꿔 쓰세요.'],
+    ['INSERT', 'INSERT', 'write', '한 행 추가', `INSERT INTO ${T} (${C1}, ${C2})\nVALUES ('값1', '값2');`, '컬럼 순서와 VALUES 순서가 같아야 합니다. 생략한 컬럼은 기본값/NULL 이 됩니다.'],
+    ['INSERT', 'INSERT', 'write', '여러 행 한 번에 추가', `INSERT INTO ${T} (${C1}, ${C2}) VALUES\n  ('값1', '값2'),\n  ('값3', '값4');`],
+    ['UPDATE', 'UPDATE', 'write', '특정 행 수정', `UPDATE ${T}\nSET ${C1} = '새 값'\nWHERE ${PK} = 1;`, '⚠ WHERE 를 빼면 모든 행이 바뀝니다. 먼저 같은 WHERE 로 SELECT 해서 대상 행을 확인하세요.'],
+    ['UPDATE', 'UPDATE', 'write', '여러 컬럼 동시 수정', `UPDATE ${T}\nSET ${C1} = '값1', ${C2} = '값2'\nWHERE ${PK} = 1;`, '⚠ WHERE 를 꼭 확인하세요.'],
+    ['DELETE', 'DELETE', 'danger', '특정 행 삭제', `DELETE FROM ${T}\nWHERE ${PK} = 1;`, '⚠ WHERE 를 빼면 모든 행이 삭제됩니다. 실행 즉시 저장되며 되돌릴 수 없습니다.'],
+    ['구조', 'CREATE', 'write', '테이블 만들기', `CREATE TABLE 메모 (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  제목 TEXT NOT NULL,\n  내용 TEXT,\n  작성일 TEXT DEFAULT CURRENT_TIMESTAMP\n);`, 'PRIMARY KEY = 행을 구분하는 고유 번호, NOT NULL = 비워둘 수 없음'],
+    ['구조', 'ALTER', 'write', '컬럼 추가', `ALTER TABLE ${T} ADD COLUMN 새컬럼 TEXT;`, '타입 변경 등 더 복잡한 구조 수정은 "구조" 탭에서 할 수 있습니다.'],
+    ['구조', 'CREATE', 'write', '검색을 빠르게 하는 인덱스 만들기', `CREATE INDEX idx_${raw}_${rc1}\nON ${T} (${C1});`],
+    ['구조', 'DROP', 'danger', '테이블 삭제', `DROP TABLE ${T};`, '⚠ 테이블과 모든 데이터가 사라집니다. 되돌릴 수 없습니다.'],
+    ['DB 정보', 'SELECT', 'read', '테이블 목록 보기', `SELECT name, type FROM sqlite_master\nWHERE type IN ('table', 'view');`],
+    ['DB 정보', 'PRAGMA', 'read', '테이블 구조 보기', `PRAGMA table_info(${T});`],
+    ['DB 정보', 'SELECT', 'read', '테이블을 만든 SQL 보기', `SELECT sql FROM sqlite_master WHERE name = '${raw}';`],
+  ];
+
+  const sqlbox = $('#sqlbox');
+  const chips = el('div', { className: 'chips' });
+  const list = el('div', { style: 'max-height:58vh;overflow:auto;padding-right:4px' });
+
+  const insertExample = (badge, label, sql) => {
+    const text = `-- [${badge}] ${label}\n${sql}`;   // 입력창에서도 유형이 보이도록 주석 한 줄 추가
+    if (sqlbox.value.trim() && sqlbox.value.trim() !== text && !confirm('SQL 입력창의 현재 내용이 이 예제로 바뀝니다. 계속할까요?')) return;
+    sqlbox.value = text; sqlbox.focus(); closeDlg();
+    toast('예제를 넣었습니다. 내용을 확인하고 실행하세요');
+  };
+
+  const drawList = () => {
+    list.innerHTML = '';
+    const rows = EX.filter(e => helpShown.has(e[0]));
+    if (!rows.length) list.append(el('div', { className: 'empty', textContent: '위에서 보고 싶은 유형을 선택하세요' }));
+    rows.forEach(([group, badge, risk, label, sql, tip]) => {
+      const put = el('button', { className: 'primary', textContent: '편집기에 넣기', onclick: () => insertExample(badge, label, sql) });
+      const copy = el('button', { textContent: '복사' });
+      copy.onclick = () => navigator.clipboard.writeText(`-- [${badge}] ${label}\n${sql}`).then(() => toast('복사했습니다'), () => toast('복사하지 못했습니다', true));
+      list.append(el('div', { className: 'ex2', style: `--c:${HELP_TYPES[group]}` },
+        el('div', { className: 'hd' },
+          el('span', { className: 'badge', textContent: badge }),
+          el('span', { className: 'lbl', textContent: label }),
+          el('span', { className: 'risk ' + HELP_RISK[risk].cls, textContent: HELP_RISK[risk].text })),
+        el('pre', {}, highlightSql(sql)),
+        tip ? el('div', { className: 'tip ' + (tip.startsWith('⚠') ? 'err' : 'mute'), textContent: tip }) : '',
+        el('div', { className: 'bar', style: 'margin:0' }, put, copy)));
+    });
+  };
+  const drawChips = () => {
+    chips.innerHTML = '';
+    Object.entries(HELP_TYPES).forEach(([name, color]) => {
+      const n = EX.filter(e => e[0] === name).length;
+      chips.append(el('button', {
+        className: 'chip' + (helpShown.has(name) ? ' on' : ''), style: `--c:${color}`,
+        onclick: () => { helpShown.has(name) ? helpShown.delete(name) : helpShown.add(name); drawChips(); drawList(); },
+      }, name + ' ', el('small', { textContent: n })));
+    });
+    const all = helpShown.size === Object.keys(HELP_TYPES).length;
+    chips.append(el('button', {
+      textContent: all ? '모두 끄기' : '모두 켜기',
+      onclick: () => { Object.keys(HELP_TYPES).forEach(k => all ? helpShown.delete(k) : helpShown.add(k)); drawChips(); drawList(); },
+    }));
+  };
+  drawChips(); drawList();
+
+  dlg.classList.add('wide');
+  openDlg(el('h3', { textContent: 'SQL 예제 도움말' }),
+    el('p', { className: 'mute', style: 'margin:0 0 10px', textContent:
+      (using ? `현재 선택한 테이블(${S.table})의 이름으로 예제를 만들었습니다. ` : '테이블을 선택하면 그 테이블 이름으로 예제가 만들어집니다. ') +
+      '아래 유형 버튼을 눌러 보고 싶은 유형만 켜고 끌 수 있습니다. "편집기에 넣기"를 누르면 유형 주석과 함께 SQL 입력창에 들어가며, 실행은 직접 눌러야 합니다.' }),
+    chips, list,
+    el('div', { className: 'mute', style: 'font-size:12px;margin-top:10px', textContent:
+      '기본 규칙: 문장 끝은 ; 로 끝냅니다 · 문자열은 작은따옴표(\') · -- 로 시작하는 줄은 주석(실행되지 않음) · 한 번에 여러 문장을 실행할 수 있으며 하나라도 실패하면 전부 취소됩니다 · INSERT/UPDATE/DELETE 는 실행 즉시 저장됩니다.' }),
+    el('div', { className: 'actions' }, el('button', { textContent: '닫기', onclick: closeDlg })));
+});
+
+// ---------- 시작
+(async () => {
+  try { const { path } = await api('info'); $('#dbpath').value = path; await loadTables(); } catch (e) { toast(e.message, true); }
+})();
+</script>
+</body>
+</html>
